@@ -2,8 +2,9 @@
 
 Берёт только дату и время: ни кода, ни сообщений, ни названий.
 Слияния и коммиты с одинаковым временем не дублирует, уже перенесённые даты пропускает.
+Настройки читает из .env, образец в .env.example.
 
-    python3 mirror.py ПУТЬ_К_РЕПОЗИТОРИЮ ПОЧТА_АВТОРА [ВЕТКА]
+    python3 mirror.py
 """
 
 import os
@@ -15,6 +16,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LOG = HERE / "commits.log"
 MESSAGE = "Коммит в рабочем GitLab"
+
+
+def load_settings(path):
+    values = {}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip().strip("\"'")
+    return {**values, **os.environ}
 
 
 def git(repo, *args, **env):
@@ -40,14 +52,16 @@ def read_dates(source, email, branch):
 
 
 def main():
-    if len(sys.argv) not in (3, 4):
-        sys.exit(__doc__)
-    source, email = sys.argv[1:3]
-    branch = sys.argv[3] if len(sys.argv) == 4 else "origin/main"
+    settings = load_settings(HERE / ".env")
+    source = settings.get("SOURCE_REPO")
+    email = settings.get("AUTHOR_EMAIL")
+    branch = settings.get("BRANCH") or "origin/main"
+    if not source or not email:
+        sys.exit("Заполни SOURCE_REPO и AUTHOR_EMAIL в .env, образец в .env.example")
 
     LOG.touch()
     done = {datetime.fromisoformat(date) for date in LOG.read_text().split()}
-    dates = read_dates(source, email, branch)
+    dates = read_dates(Path(source).expanduser(), email, branch)
     new = [dates[moment] for moment in sorted(dates) if moment not in done]
 
     for date in new:
